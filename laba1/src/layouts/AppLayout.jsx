@@ -44,6 +44,7 @@ export function AppLayout() {
             {isAuthenticated ? (
               <>
                 <NavItem to="/control">Керування</NavItem>
+                <NavItem to="/f1-traffic-light">Світлофор F1</NavItem>
                 <span className="px-2 text-sm text-base-content/80">
                   {user?.name}
                 </span>

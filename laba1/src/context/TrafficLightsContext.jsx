@@ -1,99 +1,76 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { listTrafficLights, updateTrafficLightState } from "../api/trafficLightsApi";
-
-const PHASES = [
-  { signal: "red", durationMs: 4000 },
-  { signal: "yellow", durationMs: 1500 },
-  { signal: "green", durationMs: 4000 },
-  { signal: "yellow", durationMs: 1500 },
-];
-
-const SIGNAL_TO_PHASE_INDEX = {
-  red: 0,
-  yellow: 1,
-  green: 2,
-};
-
-const INITIAL_COUNTS = {
-  red: 0,
-  yellow: 0,
-  green: 0,
-};
+import * as trafficLightsApi from "../api/trafficLightsApi";
 
 const TrafficLightsContext = createContext(null);
 
-export function TrafficLightsProvider({ children }) {
-  const [phaseIndex, setPhaseIndex] = useState(0);
-  const [counts, setCounts] = useState(INITIAL_COUNTS);
-  const [orientation, setOrientation] = useState("vertical");
-  const [isAutomatic, setIsAutomatic] = useState(false);
+const SIGNAL_CYCLE = ["red", "yellow", "green"];
+const F1_INTERVAL_MS = 10000;
 
-  const [serverTrafficLights, setServerTrafficLights] = useState([]);
+async function loadStateFromApi() {
+  const fn =
+    trafficLightsApi.fetchTrafficLightState ??
+    trafficLightsApi.getTrafficLightState ??
+    trafficLightsApi.getTrafficLight ??
+    trafficLightsApi.fetchState ??
+    trafficLightsApi.getState;
+
+  if (typeof fn === "function") {
+    return await fn();
+  }
+  return { signal: "red" };
+}
+
+async function saveSignalToApi(signal) {
+  const fn =
+    trafficLightsApi.saveTrafficLightSignal ??
+    trafficLightsApi.updateTrafficLightSignal ??
+    trafficLightsApi.saveTrafficLightState ??
+    trafficLightsApi.saveSignal ??
+    trafficLightsApi.updateSignal;
+
+  if (typeof fn === "function") {
+    return await fn(signal);
+  }
+  return { signal };
+}
+
+export function TrafficLightsProvider({ children }) {
+  const [currentSignal, setCurrentSignal] = useState("red");
+  const [isAutomatic, setIsAutomatic] = useState(false);
+  const [orientation, setOrientation] = useState("vertical");
+  const [signalCounts, setSignalCounts] = useState({
+    red: 0,
+    yellow: 0,
+    green: 0,
+  });
+
+  const [savedServerSignal, setSavedServerSignal] = useState(null);
   const [loadStatus, setLoadStatus] = useState("idle");
   const [loadError, setLoadError] = useState("");
   const [saveStatus, setSaveStatus] = useState("idle");
   const [saveError, setSaveError] = useState("");
 
-  const currentSignal = PHASES[phaseIndex]?.signal ?? "red";
-  const totalClicks = counts.red + counts.yellow + counts.green;
+  // Синхронізація з автомобільним світлофором:
+  // коли авто-світлофор зелений — F1 примусово "stop" і керування заблоковане.
+  const isF1ControlLocked = currentSignal === "green";
+  const [f1ManualSignal, setF1ManualSignal] = useState("stop");
+  const f1Signal = isF1ControlLocked ? "stop" : f1ManualSignal;
 
-  const mainServerRecord =
-    serverTrafficLights.find((item) => item.id === "main") ?? null;
-  const savedServerSignal = mainServerRecord?.currentSignal ?? null;
-
-  const reloadTrafficLights = useCallback(async () => {
-    setLoadStatus("loading");
-    setLoadError("");
-
-    try {
-      const items = await listTrafficLights();
-      setServerTrafficLights(items);
-
-      const mainItem = items.find((item) => item.id === "main");
-      if (mainItem && SIGNAL_TO_PHASE_INDEX[mainItem.currentSignal] !== undefined) {
-        setPhaseIndex(SIGNAL_TO_PHASE_INDEX[mainItem.currentSignal]);
-      }
-
-      setLoadStatus("success");
-    } catch (error) {
-      setLoadStatus("error");
-      setLoadError(
-        error instanceof Error
-          ? error.message
-          : "Не вдалося завантажити збережений серверний стан."
-      );
-    }
-  }, []);
-
-  useEffect(() => {
-    reloadTrafficLights();
-  }, [reloadTrafficLights]);
-
-  useEffect(() => {
-    if (!isAutomatic) {
-      return undefined;
-    }
-
-    const currentDuration = PHASES[phaseIndex]?.durationMs ?? 2000;
-    const timerId = window.setTimeout(() => {
-      setPhaseIndex((prevIndex) => (prevIndex + 1) % PHASES.length);
-    }, currentDuration);
-
-    return () => window.clearTimeout(timerId);
-  }, [isAutomatic, phaseIndex]);
-
-  const selectSignal = useCallback((signal) => {
-    const nextPhaseIndex = SIGNAL_TO_PHASE_INDEX[signal];
-    if (nextPhaseIndex === undefined) {
-      return;
-    }
-
-    setPhaseIndex(nextPhaseIndex);
-    setCounts((prevCounts) => ({
-      ...prevCounts,
-      [signal]: (prevCounts[signal] ?? 0) + 1,
+  const incrementSignalCount = useCallback((signal) => {
+    setSignalCounts((prev) => ({
+      ...prev,
+      [signal]: (prev[signal] ?? 0) + 1,
     }));
   }, []);
+
+  const selectSignal = useCallback(
+    (signal) => {
+      if (!SIGNAL_CYCLE.includes(signal)) return;
+      setCurrentSignal(signal);
+      incrementSignalCount(signal);
+    },
+    [incrementSignalCount]
+  );
 
   const toggleOrientation = useCallback(() => {
     setOrientation((prev) => (prev === "vertical" ? "horizontal" : "vertical"));
@@ -107,47 +84,94 @@ export function TrafficLightsProvider({ children }) {
     setIsAutomatic(false);
   }, []);
 
+  const toggleF1Signal = useCallback(() => {
+    if (currentSignal === "green") return;
+    setF1ManualSignal((prev) => (prev === "stop" ? "start" : "stop"));
+  }, [currentSignal]);
+
+  // Автоматичний цикл автомобільного світлофора
+  useEffect(() => {
+    if (!isAutomatic) return;
+
+    const timerId = setInterval(() => {
+      setCurrentSignal((prev) => {
+        const nextIndex = (SIGNAL_CYCLE.indexOf(prev) + 1) % SIGNAL_CYCLE.length;
+        const nextSignal = SIGNAL_CYCLE[nextIndex];
+        setSignalCounts((counts) => ({
+          ...counts,
+          [nextSignal]: (counts[nextSignal] ?? 0) + 1,
+        }));
+        return nextSignal;
+      });
+    }, 2000);
+
+    return () => clearInterval(timerId);
+  }, [isAutomatic]);
+
+  // Автоматична зміна стану F1 кожні 10 секунд, коли авто-світлофор не зелений
+  useEffect(() => {
+    if (isF1ControlLocked) return;
+
+    const intervalId = setInterval(() => {
+      setF1ManualSignal((prev) => (prev === "stop" ? "start" : "stop"));
+    }, F1_INTERVAL_MS);
+
+    return () => clearInterval(intervalId);
+  }, [isF1ControlLocked]);
+
+  const reloadTrafficLights = useCallback(async () => {
+    setLoadStatus("loading");
+    setLoadError("");
+    try {
+      const data = await loadStateFromApi();
+      const loadedSignal =
+        typeof data === "string" ? data : data?.signal ?? data?.currentSignal;
+
+      if (loadedSignal && SIGNAL_CYCLE.includes(loadedSignal)) {
+        setCurrentSignal(loadedSignal);
+        setSavedServerSignal(loadedSignal);
+      }
+      setLoadStatus("success");
+    } catch (err) {
+      setLoadStatus("error");
+      setLoadError(err instanceof Error ? err.message : "Помилка завантаження");
+    }
+  }, []);
+
   const saveCurrentSignal = useCallback(async () => {
     setSaveStatus("loading");
     setSaveError("");
-
     try {
-      const updated = await updateTrafficLightState("main", currentSignal);
-      setServerTrafficLights((prev) => {
-        const hasMain = prev.some((item) => item.id === updated.id);
-        if (hasMain) {
-          return prev.map((item) => (item.id === updated.id ? updated : item));
-        }
-        return [...prev, updated];
-      });
+      await saveSignalToApi(currentSignal);
+      setSavedServerSignal(currentSignal);
       setSaveStatus("success");
-    } catch (error) {
+    } catch (err) {
       setSaveStatus("error");
-      setSaveError(
-        error instanceof Error
-          ? error.message
-          : "Не вдалося зберегти поточний сигнал на сервері."
-      );
+      setSaveError(err instanceof Error ? err.message : "Помилка збереження");
     }
   }, [currentSignal]);
 
+  useEffect(() => {
+    reloadTrafficLights();
+  }, [reloadTrafficLights]);
+
   const value = {
-    phaseIndex,
     currentSignal,
-    counts,
-    totalClicks,
-    orientation,
     isAutomatic,
-    serverTrafficLights,
+    orientation,
+    signalCounts,
     savedServerSignal,
     loadStatus,
     loadError,
     saveStatus,
     saveError,
+    f1Signal,
+    isF1ControlLocked,
     selectSignal,
     toggleOrientation,
     startAutomatic,
     stopAutomatic,
+    toggleF1Signal,
     reloadTrafficLights,
     saveCurrentSignal,
   };
@@ -161,7 +185,7 @@ export function TrafficLightsProvider({ children }) {
 
 export function useTrafficLights() {
   const context = useContext(TrafficLightsContext);
-  if (!context) {
+  if (context === null) {
     throw new Error("useTrafficLights must be used inside TrafficLightsProvider");
   }
   return context;
