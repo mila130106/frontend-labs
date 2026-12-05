@@ -1,43 +1,43 @@
 import { useTrafficLights } from "../context/TrafficLightsContext";
 
-export default function StatsPage() {
-  const {
-    counts,
-    totalClicks,
-    currentSignal,
-    savedServerSignal,
-    orientation,
-    isAutomatic,
-    loadStatus,
-  } = useTrafficLights();
-
-  const orientationLabel =
-    orientation === "vertical"
-      ? "Вертикальна орієнтація"
-      : "Горизонтальна орієнтація";
-  const modeLabel = isAutomatic ? "Автоматичний" : "Ручний";
+export function StatsPage() {
+  const { counts, totalClicks, savedServerSignal, currentSignal } =
+    useTrafficLights();
 
   return (
-    <section className="page stats-page">
-      <h1>Statistics</h1>
+    <section className="card bg-base-100 shadow-sm">
+      <div className="card-body gap-4">
+        <h1 className="card-title">Статистика сигналів</h1>
 
-      {loadStatus === "loading" && (
-        <p className="request-status request-status--loading">
-          Завантаження даних світлофора…
-        </p>
-      )}
+        <div className="stats stats-vertical w-full border border-base-300 bg-base-100 shadow-xs lg:stats-horizontal">
+          <div className="stat">
+            <div className="stat-title">Червоний</div>
+            <div className="stat-value">{counts.red ?? 0}</div>
+          </div>
 
-      <div className="stats-bar">
-        <p>
-          red: {counts.red} · yellow: {counts.yellow} · green: {counts.green}
+          <div className="stat">
+            <div className="stat-title">Жовтий</div>
+            <div className="stat-value">{counts.yellow ?? 0}</div>
+          </div>
+
+          <div className="stat">
+            <div className="stat-title">Зелений</div>
+            <div className="stat-value">{counts.green ?? 0}</div>
+          </div>
+
+          <div className="stat">
+            <div className="stat-title">Усього натискань</div>
+            <div className="stat-value">{totalClicks}</div>
+          </div>
+        </div>
+
+        <p className="text-sm text-base-content/75">
+          Активний сигнал: <strong className="font-semibold">{currentSignal}</strong>{" "}
+          · Збережено на сервері:{" "}
+          <strong className="font-semibold">
+            {savedServerSignal ?? "немає даних"}
+          </strong>
         </p>
-        <p>Усього ручних натискань: {totalClicks}</p>
-        <p>Поточний сигнал (у пам’яті): {currentSignal}</p>
-        <p>
-          Збережений сигнал (сервер): {savedServerSignal ?? "невідомо"}
-        </p>
-        <p>Режим: {modeLabel}</p>
-        <p>{orientationLabel}</p>
       </div>
     </section>
   );

@@ -1,6 +1,2 @@
-body {
-  margin: 0;
-  font-family: system-ui, Arial, sans-serif;
-  background-color: #f4f5f7;
-  color: #1f2430;
-}
+﻿@import "tailwindcss";
+@plugin "daisyui";

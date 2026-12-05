@@ -1,13 +1,14 @@
-import TrafficLights from "../components/TrafficLights";
+import { Light } from "../components/Light";
+import { AsyncStatus } from "../components/AsyncStatus";
 import { useTrafficLights } from "../context/TrafficLightsContext";
 
-export default function TrafficLightPage() {
+const SIGNALS = ["red", "yellow", "green"];
+
+export function TrafficLightPage() {
   const {
     currentSignal,
-    counts,
-    totalClicks,
-    orientation,
     isAutomatic,
+    orientation,
     savedServerSignal,
     loadStatus,
     loadError,
@@ -21,89 +22,134 @@ export default function TrafficLightPage() {
     saveCurrentSignal,
   } = useTrafficLights();
 
-  const isSaving = saveStatus === "loading";
-  const orientationLabel =
-    orientation === "vertical"
-      ? "Вертикальна орієнтація"
-      : "Горизонтальна орієнтація";
-  const modeLabel = isAutomatic ? "Автоматичний" : "Ручний";
+  const isManualDisabled = isAutomatic || loadStatus === "loading";
 
   return (
-    <section className="page traffic-light-page">
-      <h1>Traffic Light</h1>
-
-      {loadStatus === "loading" && (
-        <p className="request-status request-status--loading">
-          Завантаження даних світлофора…
-        </p>
-      )}
-
-      {loadStatus === "error" && (
-        <div className="request-status request-status--error" role="alert">
-          <p>Не вдалося завантажити збережений серверний стан.</p>
-          {loadError && <p className="request-status__detail">{loadError}</p>}
-          <button type="button" onClick={reloadTrafficLights}>
-            Повторити
-          </button>
-        </div>
-      )}
-
-      <TrafficLights
-        currentSignal={currentSignal}
-        orientation={orientation}
-        onSelectSignal={selectSignal}
+    <div className="space-y-6">
+      <AsyncStatus
+        status={loadStatus}
+        loadingText="Завантажуємо стан світлофора з сервера..."
+        errorTitle="Не вдалося завантажити стан світлофора."
+        errorMessage={loadError}
+        onRetry={reloadTrafficLights}
       />
 
-      <div className="stats-bar">
-        <p>
-          red: {counts.red} · yellow: {counts.yellow} · green: {counts.green}
-        </p>
-        <p>Усього ручних натискань: {totalClicks}</p>
-        <p>Поточний сигнал (у пам’яті): {currentSignal}</p>
-        <p>
-          Збережений сигнал (сервер): {savedServerSignal ?? "невідомо"}
-        </p>
-        <p>Режим: {modeLabel}</p>
-        <p>{orientationLabel}</p>
-      </div>
-
-      <div className="controls">
-        <button type="button" onClick={startAutomatic} disabled={isAutomatic}>
-          Запустити
-        </button>
-        <button type="button" onClick={stopAutomatic} disabled={!isAutomatic}>
-          Зупинити
-        </button>
-        <button type="button" onClick={toggleOrientation}>
-          Перемкнути орієнтацію
-        </button>
-        <button
-          type="button"
-          onClick={saveCurrentSignal}
-          disabled={isSaving}
-        >
-          {isSaving ? "Збереження…" : "Зберегти поточний сигнал"}
-        </button>
-      </div>
-
-      {saveStatus === "loading" && (
-        <p className="request-status request-status--loading">
-          Збереження поточного сигналу на сервері…
-        </p>
+      {saveStatus === "error" && (
+        <AsyncStatus
+          status="error"
+          errorTitle="Не вдалося зберегти поточний сигнал."
+          errorMessage={saveError}
+        />
       )}
 
       {saveStatus === "success" && (
-        <p className="request-status request-status--success">
-          Збережено на сервері: {savedServerSignal}
-        </p>
+        <AsyncStatus
+          status="success"
+          successText="Поточний сигнал збережено на сервері."
+        />
       )}
 
-      {saveStatus === "error" && (
-        <div className="request-status request-status--error" role="alert">
-          <p>Серверне збереження не підтверджено.</p>
-          {saveError && <p className="request-status__detail">{saveError}</p>}
-        </div>
-      )}
-    </section>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="card bg-base-100 shadow-sm">
+          <div className="card-body gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h1 className="card-title">Світлофор</h1>
+              <button
+                type="button"
+                className="btn btn-xs btn-outline"
+                onClick={toggleOrientation}
+              >
+                Орієнтація:{" "}
+                {orientation === "vertical" ? "вертикальна" : "горизонтальна"}
+              </button>
+            </div>
+
+            <div
+              className={
+                orientation === "horizontal"
+                  ? "grid gap-3 sm:grid-cols-3"
+                  : "flex flex-col gap-3"
+              }
+            >
+              {SIGNALS.map((color) => (
+                <Light
+                  key={color}
+                  color={color}
+                  active={currentSignal === color}
+                  disabled={isManualDisabled}
+                  onClick={() => selectSignal(color)}
+                />
+              ))}
+            </div>
+
+            <p className="text-sm text-base-content/75">
+              Збережений на сервері сигнал:{" "}
+              <strong className="font-semibold">
+                {savedServerSignal ?? "немає даних"}
+              </strong>
+            </p>
+          </div>
+        </section>
+
+        <section className="card bg-base-100 shadow-sm">
+          <div className="card-body gap-4">
+            <h2 className="card-title">Керування</h2>
+
+            <div className="text-sm text-base-content/80">
+              Автоматичний режим:{" "}
+              <strong className="font-semibold">
+                {isAutomatic ? "працює" : "вимкнено"}
+              </strong>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={startAutomatic}
+                disabled={isAutomatic}
+              >
+                Запустити автоматичний режим
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-error btn-outline"
+                onClick={stopAutomatic}
+                disabled={!isAutomatic}
+              >
+                Зупинити автоматичний режим
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={saveCurrentSignal}
+                disabled={saveStatus === "loading"}
+                aria-busy={saveStatus === "loading"}
+              >
+                {saveStatus === "loading"
+                  ? "Збереження…"
+                  : "Зберегти поточний сигнал"}
+              </button>
+            </div>
+
+            {isAutomatic && (
+              <p className="text-sm text-base-content/70">
+                Ручне перемикання сигналу недоступне, поки працює автоматичний
+                режим.
+              </p>
+            )}
+
+            {saveStatus === "loading" && (
+              <p className="text-sm text-base-content/70">
+                Збереження тимчасово недоступне, поки попередній запит не
+                завершено.
+              </p>
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
   );
 }
